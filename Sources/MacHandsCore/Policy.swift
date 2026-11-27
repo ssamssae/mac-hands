@@ -18,16 +18,17 @@ public protocol AppResolver {
 
 /// Allow list + hard-deny list + stop file. Hard deny always wins; no flag can lift it.
 public final class Policy: ToolGuard {
-    /// Terminals, settings and password managers (design rule). Not overridable.
+    /// Terminals, Keychain Access and password managers (design rule). Not overridable.
+    /// System Settings is not here: like any other app it needs an explicit `--allow-app`.
     public static let hardDenyDefault: Set<String> = [
         "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable",
-        "net.kovidgoyal.kitty", "org.alacritty", "com.apple.systempreferences", "com.apple.keychainaccess",
+        "net.kovidgoyal.kitty", "org.alacritty", "com.apple.keychainaccess",
         "com.apple.Passwords", "com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop",
     ]
     /// Display names of the same apps, so `open_app` cannot launch them by name while they are not running.
     public static let hardDenyNames: Set<String> = [
-        "terminal", "iterm", "iterm2", "ghostty", "warp", "kitty", "alacritty", "system settings",
-        "system preferences", "keychain access", "passwords", "1password", "1password 7", "bitwarden",
+        "terminal", "iterm", "iterm2", "ghostty", "warp", "kitty", "alacritty",
+        "keychain access", "passwords", "1password", "1password 7", "bitwarden",
     ]
 
     private let allow: [String]

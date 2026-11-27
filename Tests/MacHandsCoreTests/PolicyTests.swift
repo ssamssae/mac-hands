@@ -31,6 +31,20 @@ final class PolicyTests: XCTestCase {
         XCTAssertEqual(errorCode { try policy(["com.apple.Terminal"], resolver).check(tool: "open_app", app: "com.apple.Terminal") }, "hard_denied")
     }
 
+    func testSystemSettingsNeedsExplicitAllow() {
+        let settings = AppRef(bundleID: "com.apple.systempreferences", name: "System Settings")
+        let resolver = FixedResolver(map: ["system settings": [settings], "com.apple.systempreferences": [settings]])
+        XCTAssertEqual(errorCode { try policy(["Telegram"], resolver).check(tool: "observe", app: "System Settings") }, "not_allowed")
+        XCTAssertNil(errorCode { try policy(["com.apple.systempreferences"], resolver).check(tool: "observe", app: "System Settings") })
+        XCTAssertNil(errorCode { try policy(["System Settings"], resolver).check(tool: "press", app: "com.apple.systempreferences") })
+        XCTAssertNil(errorCode { try policy(["System Settings"], FixedResolver(map: [:])).check(tool: "open_app", app: "System Settings") })
+    }
+
+    func testKeychainStillHardDenied() {
+        let resolver = FixedResolver(map: ["keychain access": [AppRef(bundleID: "com.apple.keychainaccess", name: "Keychain Access")]])
+        XCTAssertEqual(errorCode { try policy(["Keychain Access"], resolver).check(tool: "observe", app: "Keychain Access") }, "hard_denied")
+    }
+
     func testNotAllowedApp() {
         let resolver = FixedResolver(map: ["finder": [AppRef(bundleID: "com.apple.finder", name: "Finder")]])
         XCTAssertEqual(errorCode { try policy(["Telegram"], resolver).check(tool: "observe", app: "Finder") }, "not_allowed")

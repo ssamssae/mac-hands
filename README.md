@@ -89,7 +89,8 @@ Optional: `--external-lock <file>` also holds that flock during each action, so 
 `open_app`, `observe`, `focus_window`, `press`, `click`, `type_text`, `key`, `scroll`, `wait_for_text` — see the table above.
 
 ## Safety
-- Hard-denied apps (no flag can lift this): terminals, System Settings, Keychain Access, password managers.
+- Hard-denied apps (no flag can lift this): terminals, Keychain Access, password managers.
+- System Settings is never allowed by default; it works only when you pass `--allow-app com.apple.systempreferences` yourself.
 - No typing into password fields or while secure keyboard input is on. In apps whose keyboard focus cannot be read, refusing password fields is not guaranteed.
 - Text and keys go only to the window of the last `observe`: keyboard focus in another window of the app → `stale_snapshot` (raise that window with `focus_window`, which never brings the app to the front, then observe again); characters into something that is not a text field (list, button) → `bad_args`.
 - Cursor left alone by default: press/click via accessibility, typed text and keys go to that app only; what truly needs a cursor answers `needs_cursor`. A background click skips disabled elements and needs the app's own hit-test to agree on what is on top there.
