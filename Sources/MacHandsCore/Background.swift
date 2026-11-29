@@ -273,3 +273,97 @@ public func checkTypingTarget(focusedRole: String?) throws {
         throw ToolError(code: "bad_args", message: "click a text field first")
     }
 }
+
+/// `type_secret` types only into a password field, so a secret never lands where its text shows. Unlike
+/// `checkTypingTarget`, focus that cannot be read is refused.
+public func checkSecretTarget(focusedRole: String?) throws {
+    guard let role = focusedRole else {
+        throw ToolError(code: "not_password_field", message: "cannot read which field has keyboard focus; nothing was typed")
+    }
+    guard role == "AXSecureTextField" else {
+        throw ToolError(code: "not_password_field", message: "the focused field is not a password field; nothing was typed")
+    }
+}
+
+/// What can be read of a password field without its value: `AXNumberOfCharacters` and the caret
+/// (`AXSelectedTextRange` location and length), all in UTF-16 units. A macOS password field (NSSecureTextField)
+/// gives the caret but no character count (live check 2026-11-29).
+public struct PasswordFieldMarks: Equatable, Sendable {
+    public let count: Int?
+    public let caret: Int?
+    public let selected: Int?
+
+    public init(count: Int?, caret: Int?, selected: Int?) {
+        self.count = count
+        self.caret = caret
+        self.selected = selected
+    }
+
+    /// Something to compare before and after typing.
+    public var readable: Bool { count != nil || caret != nil }
+}
+
+/// Did the secret (`length` UTF-16 units) go into the password field, judged only from its marks before and after?
+/// The app's answer to the insertion is not used: a macOS password field answers success to AXSelectedText and
+/// inserts nothing (live check 2026-11-29). typed = the caret moved on by exactly `length` with nothing selected,
+/// and/or the count grew by `length` (less a replaced selection); unchanged = nothing moved; mismatch = something
+/// else changed (part of it, or the signals disagree); unknown = nothing readable on both sides.
+public enum SecretInsert: Equatable, Sendable {
+    case typed, unchanged, mismatch, unknown
+}
+
+public func secretInsert(before: PasswordFieldMarks, after: PasswordFieldMarks, length: Int) -> SecretInsert {
+    var votes: [SecretInsert] = []
+    if let start = before.caret, let end = after.caret {
+        if end == start + length && (after.selected ?? 0) == 0 {
+            votes.append(.typed)
+        } else if end == start && after.selected == before.selected {
+            votes.append(.unchanged)
+        } else {
+            votes.append(.mismatch)
+        }
+    }
+    if let start = before.count, let end = after.count {
+        let expected = start - (before.selected ?? 0) + length
+        // A selection as long as the secret, replaced, leaves the count as it was: the count cannot tell then.
+        if expected != start {
+            votes.append(end == expected ? .typed : end == start ? .unchanged : .mismatch)
+        }
+    }
+    guard let first = votes.first else { return .unknown }
+    return votes.allSatisfy { $0 == first } ? first : .mismatch
+}
+
+/// What `type_secret` does after one attempt (`keysTried` = the attempt was key events). Typing twice is never
+/// risked: only an unchanged field gets key events, once. Anything else that is not `typed` is `not_typed`.
+public enum SecretTypingStep: Equatable, Sendable {
+    case done
+    case typeKeys
+    case fail(ToolError)
+}
+
+public func secretNextStep(_ result: SecretInsert, keysTried: Bool) -> SecretTypingStep {
+    switch result {
+    case .typed:
+        return .done
+    case .unchanged:
+        return keysTried
+            ? .fail(ToolError(code: "not_typed", message: "the password field did not take the secret; nothing went in"))
+            : .typeKeys
+    case .mismatch:
+        return .fail(ToolError(code: "not_typed",
+                               message: "the password field changed, but not by the whole secret (part may have gone in); clear the field before trying again"))
+    case .unknown:
+        return .fail(ToolError(code: "not_typed",
+                               message: "cannot tell whether the secret went in (the field's caret and character count stopped being readable); clear the field before trying again"))
+    }
+}
+
+/// Before anything is typed: a field whose caret and character count cannot be read cannot confirm the secret,
+/// and the value is never read, so nothing is typed.
+public func checkSecretMarksReadable(_ marks: PasswordFieldMarks) throws {
+    guard marks.readable else {
+        throw ToolError(code: "not_typed",
+                        message: "cannot read the password field's caret or character count, so typing could not be confirmed; nothing was typed")
+    }
+}

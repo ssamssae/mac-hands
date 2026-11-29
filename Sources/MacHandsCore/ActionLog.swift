@@ -1,7 +1,8 @@
 import Foundation
 
-/// One JSON line per tool call: time, tool, app, ok, error code, typed character count.
-/// The typed text itself is never written. File mode 0600, folder 0700.
+/// One JSON line per tool call: time, tool, app, ok, error code, typed character count; for `type_secret`
+/// also the secret file path and key. Typed text and secrets are never written, nor a secret's length.
+/// File mode 0600, folder 0700.
 public final class ActionLog {
     private let url: URL
 
@@ -9,8 +10,9 @@ public final class ActionLog {
         self.url = url
     }
 
-    public func record(tool: String, app: String?, ok: Bool, error: String?, chars: Int?) {
-        let entry: [String: Any] = [
+    public func record(tool: String, app: String?, ok: Bool, error: String?, chars: Int?,
+                       source: String? = nil, key: String? = nil) {
+        var entry: [String: Any] = [
             "ts": ISO8601DateFormatter().string(from: Date()),
             "tool": tool,
             "app": app ?? NSNull(),
@@ -18,6 +20,10 @@ public final class ActionLog {
             "error": error ?? NSNull(),
             "chars": chars ?? NSNull(),
         ]
+        if let source {
+            entry["source"] = source
+            entry["key"] = key ?? NSNull()
+        }
         guard var data = try? JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys, .withoutEscapingSlashes]) else { return }
         data.append(0x0A)
         let manager = FileManager.default

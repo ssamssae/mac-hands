@@ -8,7 +8,8 @@ public enum ToolContent: Equatable, Sendable {
 /// Failure returned to the client as `isError` text `"<code>: <message>"`.
 /// Codes: not_allowed, hard_denied, app_not_running, stale_snapshot,
 /// point_outside_target, front_app_changed, secure_input, busy, stopped,
-/// timeout, bad_args, permission_required, no_window, needs_cursor, focus_unchanged.
+/// timeout, bad_args, permission_required, no_window, needs_cursor, focus_unchanged,
+/// not_password_field, not_typed and the `secret_*` codes of `SecretFileReader` (type_secret).
 public struct ToolError: Error, Equatable, Sendable {
     public let code: String
     public let message: String
@@ -106,6 +107,9 @@ public protocol Backend {
     func press(app: String, elementID: Int, snapshot: Int) throws -> ActionOutcome
     func click(app: String, x: Double, y: Double, button: MouseButton, count: Int, snapshot: Int) throws -> ActionOutcome
     func typeText(app: String, text: String) throws
+    /// Type a secret into the focused password field. `secret` reads the file; call it only after the target
+    /// checks passed, and release the value as soon as it is typed.
+    func typeSecret(app: String, secret: () throws -> SecretValue) throws
     func key(app: String, combo: KeyCombo) throws
     func scroll(app: String, amount: Int) throws
     func waitForText(app: String, text: String, appear: Bool, timeout: Double) throws -> String

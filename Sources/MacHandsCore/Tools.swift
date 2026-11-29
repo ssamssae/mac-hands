@@ -5,6 +5,7 @@ enum ValidatedTool: Equatable {
     case press(app: String, elementID: Int, snapshot: Int)
     case click(app: String, x: Double, y: Double, button: MouseButton, count: Int, snapshot: Int)
     case typeText(app: String, text: String)
+    case typeSecret(app: String, source: String, key: String?)
     case key(app: String, combo: KeyCombo)
     case scroll(app: String, amount: Int)
     case waitForText(app: String, text: String, appear: Bool, timeout: Double)
@@ -17,6 +18,7 @@ enum ValidatedTool: Equatable {
         case .press: return "press"
         case .click: return "click"
         case .typeText: return "type_text"
+        case .typeSecret: return "type_secret"
         case .key: return "key"
         case .scroll: return "scroll"
         case .waitForText: return "wait_for_text"
@@ -31,6 +33,7 @@ enum ValidatedTool: Equatable {
         case .press(let app, _, _): return app
         case .click(let app, _, _, _, _, _): return app
         case .typeText(let app, _): return app
+        case .typeSecret(let app, _, _): return app
         case .key(let app, _): return app
         case .scroll(let app, _): return app
         case .waitForText(let app, _, _, _): return app
@@ -96,6 +99,23 @@ enum Tools {
             )
         case "type_text":
             return .typeText(app: try requireApp(arguments), text: try requireString(arguments, "text"))
+        case "type_secret":
+            // No text argument: a secret passed as text would already sit in the conversation.
+            guard arguments.keys.allSatisfy(["app", "source", "key"].contains) else {
+                throw ToolError(code: "bad_args",
+                                message: "type_secret takes only app, source and key: put the secret in a file and pass its path as source")
+            }
+            let app = try requireApp(arguments)
+            let source = try requireString(arguments, "source")
+            guard source.hasPrefix("/") else {
+                throw ToolError(code: "bad_args", message: "source must be an absolute path")
+            }
+            var key: String?
+            if arguments["key"] != nil {
+                key = try requireString(arguments, "key")
+            }
+            try checkSecretKeyArgument(source: source, key: key)
+            return .typeSecret(app: app, source: source, key: key)
         case "key":
             let app = try requireApp(arguments)
             let combo = try requireString(arguments, "combo")
@@ -191,6 +211,24 @@ enum Tools {
                     "text": prop("string", "Text to type."),
                 ],
                 required: ["app", "text"]
+            )
+        ),
+        Spec(
+            name: "type_secret",
+            summary: "Type a password from a secret file into the focused password field of the target app. "
+                + "Takes only the file's path, never the text: the server reads the file itself. "
+                + "Types only into a password field (AXSecureTextField) of the last observed window; anything else is "
+                + "not_password_field. It checks from the field's caret or character count that the secret went in; "
+                + "if not, not_typed (clear the field before trying again). "
+                + "The value is never returned or logged. The file must be inside ~/.claude/secrets "
+                + "or a --secret-root folder, not a symbolic link, owned by you, mode 600 or 400, at most 64 KB, one line.",
+            schema: objectSchema(
+                properties: [
+                    "app": prop("string", "App name or bundle id."),
+                    "source": prop("string", "Absolute path of the secret file. A plain file is typed whole, minus one trailing newline."),
+                    "key": prop("string", "Only for a .json file, and required there: the top-level string field to type."),
+                ],
+                required: ["app", "source"]
             )
         ),
         Spec(

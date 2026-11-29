@@ -48,6 +48,21 @@ final class CLITests: XCTestCase {
         XCTAssertEqual(result.out.split(separator: "\n").count, 1)
     }
 
+    // type_secret folders: --secret-root may repeat; a relative folder is refused at start.
+    func testCLIAcceptsSecretRootFlag() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let log = dir.appendingPathComponent("actions.log")
+        let result = try run(["--allow-app", "Telegram", "--secret-root", dir.path, "--secret-root", dir.path, "--log", log.path],
+                             stdin: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"# + "\n")
+        XCTAssertEqual(result.code, 0)
+        XCTAssertTrue(result.out.contains(#""type_secret""#))
+        let relative = try run(["--allow-app", "Telegram", "--secret-root", "secrets"])
+        XCTAssertEqual(relative.code, 2)
+        XCTAssertTrue(relative.err.contains("--secret-root"))
+        XCTAssertEqual(relative.out, "")
+    }
+
     // Review C1: NSWorkspace's app list only refreshes while the main run loop runs. An app started
     // after the server must still be found (shows a small local test window for a few seconds).
     func testCLISeesAppLaunchedAfterStart() throws {

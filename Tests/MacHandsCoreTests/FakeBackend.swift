@@ -74,9 +74,25 @@ public final class FakeBackend: Backend {
         return outcome
     }
 
+    /// Role of the element with keyboard focus (`AX.role` form); nil = cannot be read.
+    public var focusedRole: String? = "AXTextField"
+
     public func typeText(app: String, text: String) throws {
         try failIfForced()
+        try checkTypingTarget(focusedRole: focusedRole)
         _ = (app, text.utf16.count)
+    }
+
+    /// How often `typeSecret` read its file, and what it typed (tests only: proves the right value went in).
+    public private(set) var secretReads = 0
+    public private(set) var typedSecret: String?
+
+    public func typeSecret(app: String, secret read: () throws -> SecretValue) throws {
+        try failIfForced()
+        _ = app
+        try checkSecretTarget(focusedRole: focusedRole)
+        secretReads += 1
+        typedSecret = try read().withString { $0 }
     }
 
     public private(set) var lastKey: KeyCombo?

@@ -230,7 +230,8 @@ public final class NativeBackend: Backend {
                 return try perform(element, kAXShowMenuAction)
             }
             if button == .left {
-                if ["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"].contains(AX.role(element)) {
+                // A password field may be focused too (for type_secret); focusing types nothing.
+                if ["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXSecureTextField"].contains(AX.role(element)) {
                     guard AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success else {
                         throw needsCursor("this text field")
                     }
@@ -267,6 +268,83 @@ public final class NativeBackend: Backend {
             _ = try requireTypingTarget(process)
             AppEvents.unicode(process.processIdentifier, chunk)
         }
+    }
+
+    /// Only into the focused password field of the observed window (`requirePasswordTarget`); the file is read
+    /// after that check and the same field is checked again before every chunk. Secure keyboard input is not
+    /// refused here: a focused password field turns it on. The field's value is never read: whether the secret went
+    /// in is judged from its caret and character count only (`secretInsert`), never from the app's answer — a macOS
+    /// password field answers success to AXSelectedText and inserts nothing (live check 2026-11-29). AXSelectedText
+    /// only where it is settable, then key events to the app's own queue only when the field did not change, once
+    /// (`secretNextStep`); not in → `not_typed`. Never uses the clipboard, never takes the front, never logs or
+    /// returns the value.
+    public func typeSecret(app: String, secret read: () throws -> SecretValue) throws {
+        try requireAccessibility()
+        let process = try apps.single(app)
+        let field = try requirePasswordTarget(process, same: nil)
+        try checkSecretMarksReadable(marks(field))
+        let secret = try read()
+        try secret.withString { value in
+            let length = value.utf16.count
+            var before = marks(field)
+            try checkSecretMarksReadable(before)
+            var keysTried = false
+            var settable: DarwinBoolean = false
+            if AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &settable) == .success,
+               settable.boolValue {
+                AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, value as CFString)
+            } else {
+                try typeKeys(value, process, field)
+                keysTried = true
+            }
+            while true {
+                let after = settledMarks(field, before: before, length: length, wait: keysTried ? 1_000_000 : 300_000)
+                switch secretNextStep(secretInsert(before: before, after: after, length: length), keysTried: keysTried) {
+                case .done:
+                    return
+                case .fail(let error):
+                    throw error
+                case .typeKeys:
+                    before = after
+                    try typeKeys(value, process, field)
+                    keysTried = true
+                }
+            }
+        }
+    }
+
+    /// Unicode key events to the app's own queue, the same password field checked before every chunk.
+    private func typeKeys(_ value: String, _ process: NSRunningApplication, _ field: AXUIElement) throws {
+        for chunk in unicodeChunks(value) {
+            _ = try requirePasswordTarget(process, same: field)
+            AppEvents.unicode(process.processIdentifier, chunk)
+        }
+    }
+
+    /// Caret, selection length and character count of a field — never its value.
+    private func marks(_ field: AXUIElement) -> PasswordFieldMarks {
+        var caret: Int?
+        var selected: Int?
+        if let value = AX.attr(field, kAXSelectedTextRangeAttribute), CFGetTypeID(value) == AXValueGetTypeID() {
+            var range = CFRange()
+            if AXValueGetValue(value as! AXValue, .cfRange, &range) {
+                caret = range.location
+                selected = range.length
+            }
+        }
+        return PasswordFieldMarks(count: AX.attr(field, kAXNumberOfCharactersAttribute) as? Int, caret: caret, selected: selected)
+    }
+
+    /// The marks once the secret shows as typed, or after `wait` microseconds: apps apply an insertion a moment later.
+    private func settledMarks(_ field: AXUIElement, before: PasswordFieldMarks, length: Int, wait: Int) -> PasswordFieldMarks {
+        var now = marks(field)
+        var waited = 0
+        while secretInsert(before: before, after: now, length: length) != .typed && waited < wait {
+            usleep(50_000)
+            waited += 50_000
+            now = marks(field)
+        }
+        return now
     }
 
     /// The value after an AXSelectedText set: some apps apply it a moment later, so wait up to 0.3 s for a change.
@@ -401,6 +479,19 @@ public final class NativeBackend: Backend {
         let focused = focusedElement(process.processIdentifier)
         try requireKeyboardWindow(process, focused: focused)
         try checkTypingTarget(focusedRole: focused.map(AX.role))
+        return focused
+    }
+
+    /// Where a secret may be typed: keyboard focus in the observed window, focused element a password field
+    /// (`checkSecretTarget`; unreadable focus refused) and, once typing started, still the same field.
+    private func requirePasswordTarget(_ process: NSRunningApplication, same field: AXUIElement?) throws -> AXUIElement {
+        let focused = focusedElement(process.processIdentifier)
+        try requireKeyboardWindow(process, focused: focused)
+        try checkSecretTarget(focusedRole: focused.map(AX.role))
+        guard let focused, field.map({ CFEqual($0, focused) }) ?? true else {
+            throw ToolError(code: "not_password_field",
+                            message: "keyboard focus left the password field while typing; the rest was not typed")
+        }
         return focused
     }
 

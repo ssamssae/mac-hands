@@ -3,6 +3,10 @@ import AppKit
 // mac-hands-fixture: a local test window (no network, no files). Flow: type the phrase → Continue
 // → one deliberate temporary error → Continue again → scroll → Finish → "Verified: <phrase>".
 // `--two-windows` adds a second window with one text field behind the first, for the focus_window check.
+// `--password-field` adds a password field; Continue then shows whether it holds `fixturePassword` (type_secret check,
+// the value itself is never shown).
+let fixturePassword = "mac-hands-fixture-secret"
+
 @MainActor
 final class Fixture: NSObject, NSApplicationDelegate {
     var window: NSWindow!
@@ -10,6 +14,8 @@ final class Fixture: NSObject, NSApplicationDelegate {
     var label: NSTextField!
     var retries = 0
     var second: NSWindow?
+    var password: NSSecureTextField?
+    var passwordCheck: NSTextField?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window = NSWindow(contentRect: NSRect(x: 240, y: 220, width: 650, height: 440),
@@ -26,6 +32,16 @@ final class Fixture: NSObject, NSApplicationDelegate {
         add(NSButton(title: "Continue", target: self, action: #selector(next)), to: root, NSRect(x: 30, y: 180, width: 150, height: 44))
         label = label("Waiting for input")
         add(label, to: root, NSRect(x: 30, y: 115, width: 560, height: 40))
+        if CommandLine.arguments.contains("--password-field") {
+            let secure = NSSecureTextField(frame: NSRect(x: 200, y: 183, width: 390, height: 38))
+            secure.placeholderString = "Fixture password"
+            secure.setAccessibilityLabel("Fixture password")
+            root.addSubview(secure)
+            password = secure
+            let check = label("Password check: not yet")
+            add(check, to: root, NSRect(x: 30, y: 70, width: 560, height: 30))
+            passwordCheck = check
+        }
         window.center()
         if CommandLine.arguments.contains("--two-windows") {
             let other = NSWindow(contentRect: NSRect(x: 300, y: 160, width: 420, height: 200),
@@ -45,6 +61,10 @@ final class Fixture: NSObject, NSApplicationDelegate {
     }
 
     @objc func next() {
+        if let password, let passwordCheck {
+            passwordCheck.stringValue = password.stringValue == fixturePassword ? "Password check: ok"
+                : password.stringValue.isEmpty ? "Password check: empty" : "Password check: different"
+        }
         guard !field.stringValue.isEmpty else {
             label.stringValue = "Please enter a phrase first"
             return

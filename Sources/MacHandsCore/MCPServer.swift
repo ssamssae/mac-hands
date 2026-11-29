@@ -5,14 +5,17 @@ public final class MCPServer {
     private let guardRail: any ToolGuard
     private let lock: ActionLock?
     private let log: ActionLog?
+    private let secrets: SecretFileReader
 
     /// `lock` keeps one action at a time per Mac (look-only tools skip its external locks, `holdsExternalLock`);
-    /// `log` records each call without typed text.
-    public init(backend: any Backend, guardRail: any ToolGuard, lock: ActionLock? = nil, log: ActionLog? = nil) {
+    /// `log` records each call without typed text; `secretRoots` are the folders `type_secret` may read.
+    public init(backend: any Backend, guardRail: any ToolGuard, lock: ActionLock? = nil, log: ActionLog? = nil,
+                secretRoots: [String] = []) {
         self.backend = backend
         self.guardRail = guardRail
         self.lock = lock
         self.log = log
+        secrets = SecretFileReader(roots: secretRoots)
     }
 
     public func handle(line: String) -> String? {
@@ -99,12 +102,23 @@ public final class MCPServer {
         }
     }
 
-    /// One log line per validated call: never the typed text, only its character count.
+    /// One log line per validated call: never the typed text, only its character count; for a secret only the
+    /// file path and key, not even the length.
     private func record(_ call: ValidatedTool, error: String?) {
         guard let log else { return }
         var chars: Int?
-        if case let .typeText(_, text) = call { chars = text.count }
-        log.record(tool: call.toolName, app: call.app, ok: error == nil, error: error, chars: chars)
+        var source: String?
+        var key: String?
+        switch call {
+        case let .typeText(_, text):
+            chars = text.count
+        case let .typeSecret(_, path, field):
+            source = path
+            key = field
+        default:
+            break
+        }
+        log.record(tool: call.toolName, app: call.app, ok: error == nil, error: error, chars: chars, source: source, key: key)
     }
 
     private func dispatch(_ call: ValidatedTool) throws -> [ToolContent] {
@@ -123,6 +137,10 @@ public final class MCPServer {
         case .typeText(let app, let text):
             try backend.typeText(app: app, text: text)
             return [.text("typed \(text.count) characters")]
+        case .typeSecret(let app, let source, let key):
+            // The file is read inside the backend, after its target checks; the answer says nothing about the value.
+            try backend.typeSecret(app: app) { try secrets.read(source: source, key: key) }
+            return [.text(#"{"ok":true,"typed":true}"#)]
         case .key(let app, let combo):
             try backend.key(app: app, combo: combo)
             return [.text("ok")]

@@ -32,7 +32,7 @@ final class MCPServerTests: XCTestCase {
         XCTAssertNil(reply)
     }
 
-    func testToolsListHasNineTools() throws {
+    func testToolsListHasTenTools() throws {
         let reply = try XCTUnwrap(server.handle(line: """
         {"jsonrpc":"2.0","id":1,"method":"tools/list"}
         """))
@@ -46,6 +46,7 @@ final class MCPServerTests: XCTestCase {
             "press",
             "click",
             "type_text",
+            "type_secret",
             "key",
             "scroll",
             "wait_for_text",
